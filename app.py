@@ -1,4 +1,5 @@
 import hmac
+import time as clock
 from datetime import datetime, time, timedelta, timezone
 
 import pandas as pd
@@ -241,16 +242,30 @@ def gallery_tab():
             st.caption(f"{r['area_name']}, {r['region_state']}  \n{r['observed_at'][:10]} by {r['observer']}")
 
 
-def review_tab():
+def login_button():
+    """Admin login and logout, shown at the top right of the page."""
     password = secret("ADMIN_PASSWORD")
     if not password:
-        st.info("Review is switched off. Add ADMIN_PASSWORD to the app secrets to turn it on.")
         return
-    entered = st.text_input("Reviewer password", type="password")
-    if not entered:
+    if st.session_state.get("is_admin"):
+        if st.button("Log out"):
+            st.session_state["is_admin"] = False
+            st.rerun()
         return
-    if not hmac.compare_digest(entered.encode(), str(password).encode()):
-        st.error("Wrong password.")
+    with st.popover("Admin login"):
+        with st.form("admin_login", clear_on_submit=True):
+            entered = st.text_input("Admin password", type="password")
+            submitted = st.form_submit_button("Log in")
+        if submitted:
+            if hmac.compare_digest(entered.encode(), str(password).encode()):
+                st.session_state["is_admin"] = True
+                st.rerun()
+            clock.sleep(2)  # slows down password guessing
+            st.error("Wrong password.")
+
+
+def review_tab():
+    if not st.session_state.get("is_admin"):
         return
     try:
         pending = store.list("pending", 20)
@@ -310,10 +325,15 @@ choose, not your position. Ask the project owner to remove a photo at any time.
 """)
 
 
-st.title("🌌 Light Pollution Map of India")
+title_col, login_col = st.columns([5, 1])
+title_col.title("🌌 Light Pollution Map of India")
+with login_col:
+    login_button()
 if not store.persistent:
     st.warning("Demo mode: uploads are kept only temporarily and disappear when the app restarts.")
-tabs = st.tabs(["Map", "Submit a photo", "Gallery", "Review", "About and data"])
-for tab, render in zip(tabs, [map_tab, submit_tab, gallery_tab, review_tab, about_tab]):
+pages = [("Map", map_tab), ("Submit a photo", submit_tab), ("Gallery", gallery_tab), ("About and data", about_tab)]
+if st.session_state.get("is_admin"):
+    pages.insert(3, ("Review", review_tab))
+for tab, (_, render) in zip(st.tabs([name for name, _ in pages]), pages):
     with tab:
         render()
